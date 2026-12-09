@@ -1,0 +1,9 @@
+# Smoke test: minutes, only validates the plumbing.
+corpus:
+  target_tokens: 200000
+training:
+  max_steps: 100
+  eval_steps: 50
+  save_steps: 50
+  eval_batches: 8
+  gradient_accumulation_steps: 2

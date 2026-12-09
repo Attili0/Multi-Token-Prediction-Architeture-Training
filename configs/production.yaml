@@ -1,0 +1,9 @@
+# Production run: only after the pilot improves validation acceptance.
+corpus:
+  target_tokens: 50000000
+training:
+  max_steps: 20000
+  eval_steps: 250
+  save_steps: 1000
+  context_lengths: [256, 512, 1024, 2048]
+  max_sequence_length: 2048

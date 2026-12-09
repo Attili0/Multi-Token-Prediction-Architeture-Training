@@ -1,0 +1,7 @@
+# Pilot run: small corpus, 1000 steps. Merged over default.yaml.
+corpus:
+  target_tokens: 3000000
+training:
+  max_steps: 1000
+  eval_steps: 100
+  save_steps: 250

@@ -1,0 +1,74 @@
+[project]
+name = "gemma4-mtp"
+version = "0.1.0"
+description = "Adaptação do assistant MTP Gemma 4 12B (Gemma4UnifiedAssistant) ao target TrevorJS/gemma-4-12B-it-uncensored"
+readme = "README.md"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    # PyTorch CUDA 13.2 build (driver host: CUDA UMD 13.3). Resolved from the
+    # pytorch-cu132 index below; never from PyPI (CPU-only/other CUDA builds).
+    "torch==2.15.0",
+    # Gemma4Unified + Gemma4UnifiedAssistant + SinglePositionMultiTokenCandidateGenerator.
+    # Exact version is pinned; the upstream commit actually used is recorded by
+    # scripts/env_report.py in reports/environment.json.
+    "transformers==5.27.0",
+    "accelerate>=1.10",
+    "huggingface_hub>=1.0",
+    "datasets>=4.0",
+    "safetensors>=0.6",
+    "sentencepiece>=0.2",
+    "protobuf>=5.0",
+    "numpy>=2.2",
+    "pyyaml>=6.0",
+    "pydantic>=2.10",
+    "tqdm>=4.67",
+    "gguf>=0.17",
+    "requests>=2.32",
+    "psutil>=6.0",
+]
+
+[project.optional-dependencies]
+monitoring = ["tensorboard>=2.19"]
+optim8bit = ["bitsandbytes>=0.48"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.12",
+]
+
+[tool.uv]
+# Fully reproducible: `uv lock` produces uv.lock, which is committed.
+required-environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu132" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/gemma4_mtp"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "gpu: requires CUDA GPUs",
+    "models: requires downloaded checkpoints (paths from config)",
+    "llamacpp: requires a built llama.cpp with Gemma 4 MTP support",
+    "slow: long-running",
+]
+addopts = "-ra --strict-markers"
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]

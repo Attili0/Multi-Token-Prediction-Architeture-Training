@@ -1,0 +1,13 @@
+# Pilot-2 corpus/eval pool: larger, chat-heavy, separate raw dir, bigger val/test buckets.
+corpus:
+  raw_subdir: raw_p2
+  proportions:
+    ultrachat: 0.38
+    codefeedback: 0.27
+    fineweb_edu_en: 0.15
+    wikipedia_en: 0.10
+    wikipedia_pt: 0.10
+  target_tokens: 16000000
+  val_fraction: 0.03
+  test_fraction: 0.05
+  on_policy_fraction: 0.0

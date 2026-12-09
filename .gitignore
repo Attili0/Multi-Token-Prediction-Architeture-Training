@@ -1,0 +1,63 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+build/
+dist/
+
+# Large artifacts: never commit models, datasets, runs or exports.
+artifacts/
+*.safetensors
+*.gguf
+*.bin
+*.pt
+*.pth
+runs/
+wandb/
+
+# Generated reports go to the storage root; keep only curated reports in Git.
+reports/*.tmp
+
+# Local / secrets
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+
+# Data, caches and logs that must stay outside Git (live in %USERPROFILE%\gemma4-mtp-data)
+*.npz
+*.log
+*.parquet
+*.jsonl.gz
+.cache/
+.uv-cache/
+.claude/
+tmp/
+scratch/
+
+# Keep the curated environment report only; other generated reports stay in the data root
+reports/*
+!reports/environment.json
+
+# Gemma 4 model weights/checkpoints (too large for GitHub; downloaded by scripts/download_models.py)
+gemma4-mtp-data/
+gemma4-12b/
+models/
+source/
+checkpoints/
+export/
+llama.cpp/
+gemma-4-*/
+*.index.json
+*.ckpt
+*.onnx
+tokenizer.model

@@ -1,0 +1,15 @@
+# Shared by pilot-2 experiments (merged over default.yaml after p2.yaml).
+training:
+  max_sequence_length: 1024
+  draft_horizon: 4
+  positions_per_seq: 8
+  gradient_accumulation_steps: 4
+  max_steps: 600
+  eval_steps: 100
+  save_steps: 300
+  eval_sequences: 200
+  eval_positions_per_seq: 4
+  early_stopping_patience: 100        # keep full-length runs comparable; best checkpoint is still tracked
+  learning_rate: 2.0e-5
+loss:
+  ce_weight: 0.1

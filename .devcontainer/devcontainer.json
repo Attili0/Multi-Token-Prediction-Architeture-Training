@@ -1,0 +1,91 @@
+{
+  "name": "Gemma 4 MTP Training (CUDA)",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": "."
+  },
+  // Host-side (Windows) storage for checkpoints, datasets, runs and exports.
+  // It lives OUTSIDE the OneDrive-synced project folder on purpose.
+  // Override the host path by setting GEMMA4_MTP_HOST_ROOT before opening VS Code.
+  "initializeCommand": "powershell -NoProfile -Command \"New-Item -ItemType Directory -Force -Path (Join-Path $env:USERPROFILE 'gemma4-mtp-data') | Out-Null\"",
+  "runArgs": [
+    "--gpus=all",
+    "--shm-size=32g",
+    "--ipc=host"
+  ],
+  "init": true,
+  "shutdownAction": "stopContainer",
+  "updateRemoteUserUID": false,
+  "features": {
+    "ghcr.io/devcontainers/features/common-utils:2": {
+      "installZsh": true,
+      "configureZshAsDefaultShell": true,
+      "installOhMyZsh": false,
+      "installOhMyZshConfig": false,
+      "username": "vscode",
+      "userUid": "automatic",
+      "userGid": "automatic",
+      "upgradePackages": false
+    }
+  },
+  "containerEnv": {
+    "PYTHONDONTWRITEBYTECODE": "1",
+    "PYTHONUNBUFFERED": "1",
+    "PYTHONUTF8": "1",
+    "TOKENIZERS_PARALLELISM": "false",
+    "HF_HOME": "/home/vscode/.cache/huggingface",
+    "HUGGINGFACE_HUB_CACHE": "/home/vscode/.cache/huggingface/hub",
+    "TORCH_HOME": "/home/vscode/.cache/torch",
+    "UV_CACHE_DIR": "/home/vscode/.cache/uv",
+    "UV_PYTHON_DOWNLOADS": "manual",
+    "UV_PROJECT_ENVIRONMENT": "${containerWorkspaceFolder}/.venv",
+    "NVIDIA_VISIBLE_DEVICES": "all",
+    "NVIDIA_DRIVER_CAPABILITIES": "compute,utility",
+    "GEMMA4_MTP_ROOT": "/data/gemma4-12b",
+    "SSL_CERT_FILE": "/etc/ssl/certs/ca-certificates.crt",
+    "REQUESTS_CA_BUNDLE": "/etc/ssl/certs/ca-certificates.crt",
+    "CURL_CA_BUNDLE": "/etc/ssl/certs/ca-certificates.crt",
+    "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True"
+  },
+  // Tokens come from the host environment; never written to files.
+  "remoteEnv": {
+    "HF_TOKEN": "${localEnv:HF_TOKEN}"
+  },
+  "mounts": [
+    "type=bind,source=${localEnv:USERPROFILE}/gemma4-mtp-data,target=/data",
+    "type=volume,source=gemma4-mtp-venv,target=${containerWorkspaceFolder}/.venv",
+    "type=volume,source=gemma4-mtp-hf-cache,target=/home/vscode/.cache/huggingface",
+    "type=volume,source=gemma4-mtp-torch-cache,target=/home/vscode/.cache/torch",
+    "type=volume,source=gemma4-mtp-uv-cache,target=/home/vscode/.cache/uv"
+  ],
+  "forwardPorts": [6006, 8080],
+  "portsAttributes": {
+    "6006": { "label": "TensorBoard", "onAutoForward": "notify" },
+    "8080": { "label": "llama-server", "onAutoForward": "notify" }
+  },
+  "postCreateCommand": "bash .devcontainer/post-create.sh",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "ms-python.vscode-pylance",
+        "ms-python.debugpy",
+        "ms-toolsai.jupyter",
+        "ms-toolsai.tensorboard",
+        "charliermarsh.ruff",
+        "tamasfe.even-better-toml"
+      ],
+      "settings": {
+        "python.defaultInterpreterPath": "${containerWorkspaceFolder}/.venv/bin/python",
+        "python.terminal.activateEnvironment": true,
+        "python.analysis.typeCheckingMode": "basic",
+        "terminal.integrated.defaultProfile.linux": "zsh",
+        "[python]": {
+          "editor.defaultFormatter": "charliermarsh.ruff",
+          "editor.formatOnSave": true
+        }
+      }
+    }
+  },
+  "remoteUser": "vscode"
+}

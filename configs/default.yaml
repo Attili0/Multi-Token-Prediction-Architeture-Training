@@ -1,0 +1,89 @@
+# Default configuration. Every value can be overridden:  --set training.learning_rate=5e-6
+# ${GEMMA4_MTP_ROOT} is expanded from the environment (set by the devcontainer to /data/gemma4-12b,
+# which is bind-mounted from the Windows host folder %USERPROFILE%\gemma4-mtp-data).
+paths:
+  root: ${GEMMA4_MTP_ROOT}
+  target_bf16: ${GEMMA4_MTP_ROOT}/source/trevorjs-bf16
+  assistant_init: ${GEMMA4_MTP_ROOT}/source/google-assistant-bf16
+  google_base_reference: ${GEMMA4_MTP_ROOT}/source/google-base-reference
+  target_q8_gguf_dir: ${GEMMA4_MTP_ROOT}/source/trevorjs-q8-gguf
+  unsloth_mtp_dir: ${GEMMA4_MTP_ROOT}/source/unsloth-mtp-gguf
+  datasets: ${GEMMA4_MTP_ROOT}/datasets
+  runs: ${GEMMA4_MTP_ROOT}/runs
+  checkpoints: ${GEMMA4_MTP_ROOT}/checkpoints/mtp-trevorjs-adapted
+  export: ${GEMMA4_MTP_ROOT}/export
+  reports: ${GEMMA4_MTP_ROOT}/reports
+  llama_cpp: ${GEMMA4_MTP_ROOT}/llama.cpp
+
+models:
+  target_id: TrevorJS/gemma-4-12B-it-uncensored
+  target_gguf_id: TrevorJS/gemma-4-12B-it-uncensored-GGUF
+  target_gguf_file: gemma-4-12B-it-uncensored-Q8_0.gguf
+  assistant_init_id: google/gemma-4-12B-it-assistant
+  google_base_id: google/gemma-4-12B-it
+  unsloth_gguf_id: unsloth/gemma-4-12b-it-GGUF
+  unsloth_mtp_files: [MTP/mtp-gemma-4-12b-it-Q8_0.gguf, MTP/mtp-gemma-4-12b-it-BF16.gguf]
+  target_architecture: gemma4_unified
+  assistant_architecture: gemma4_unified_assistant
+  target_dtype: bfloat16
+  assistant_dtype: bfloat16
+
+hardware:
+  cuda_devices: [0, 1]
+  target_device_map: auto          # auto | balanced | explicit (see target_max_memory)
+  target_max_memory: {0: 17GiB, 1: 20GiB}   # leave room on cuda:0 for the trainable assistant
+  assistant_device: cuda:0
+
+training:
+  seed: 42
+  dtype: bfloat16                  # autocast compute dtype
+  master_weights_dtype: float32    # trainable weights kept in FP32 (bf16 compute via autocast)
+  max_sequence_length: 1024
+  context_lengths: [256, 512, 1024]
+  draft_horizon: 4
+  micro_batch_size: 1
+  gradient_accumulation_steps: 8
+  learning_rate: 1.0e-5
+  weight_decay: 0.01
+  warmup_ratio: 0.03
+  scheduler: cosine
+  optimizer: adamw_torch_fused     # adamw_torch_fused | adamw_8bit
+  max_grad_norm: 1.0
+  gradient_checkpointing: true
+  max_steps: 1000
+  max_train_tokens: 50000000
+  eval_steps: 100
+  save_steps: 250
+  eval_batches: 64
+  early_stopping_patience: 5
+  log_steps: 10
+
+loss:
+  type: kl_plus_ce                 # kl | kl_plus_ce
+  temperature: 1.0
+  kl_weight: 1.0
+  ce_weight: 0.1
+  horizon_weights: [1.0, 0.8, 0.6, 0.4]
+
+corpus:
+  proportions:
+    fineweb_edu_en: 0.30
+    wikipedia_en: 0.10
+    wikipedia_pt: 0.15
+    ultrachat: 0.25
+    codefeedback: 0.20
+  on_policy_fraction: 0.30
+  stream_datasets: true
+  target_tokens: 5000000           # tokens to collect (smoke: 200k, pilot: 2-5M, initial: 20-50M)
+  val_fraction: 0.02
+  test_fraction: 0.02
+  on_policy_new_tokens: 128
+  chat_thinking_modes: [false]     # add true to also cover enable_thinking=True
+
+benchmark:
+  draft_horizons: [2, 3, 4, 6]
+  context_lengths: [1024, 4096, 8192, 16384]
+  output_lengths: [128, 256]
+  warmup_prompts: 20
+  repeats: 5
+  target_speedup: 1.15
