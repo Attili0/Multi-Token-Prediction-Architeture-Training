@@ -89,6 +89,7 @@ def main() -> None:
     ap.add_argument("--slots", type=int, default=4); ap.add_argument("--gpus", default="0,1")
     ap.add_argument("--suffix", default="greedy")
     ap.add_argument("--quota-scale", type=float, default=1.0)
+    ap.add_argument("--prompts-file", default=None, help="JSON {prompts:[{domain,doc_id,ids}]}: generate for these prompts only (split name = --suffix)")
     a = ap.parse_args(); cfg = config_from_args(a)
     proc = cfg.paths.datasets / "processed"
     eval_ids = {p["doc_id"] for p in json.loads((cfg.paths.datasets / "eval" / "eval_prompts.json").read_text())["prompts"]}
@@ -101,6 +102,15 @@ def main() -> None:
         for g, port in zip(gpus, ports, strict=True):
             env = dict(os.environ); env["CUDA_VISIBLE_DEVICES"] = g
             procs.append(start_server(server, target, ctx, None, 4, port, env, np_slots=a.slots))
+        if a.prompts_file:
+            jobs = json.loads(Path(a.prompts_file).read_text())["prompts"]
+            print("prompts-file", len(jobs), flush=True)
+            res = run(ports, jobs, a.n_predict, a.temperature, a.slots)
+            exs = [Example(np.asarray(r["ids"] + r["gen"], dtype=np.int32), len(r["ids"]), r["domain"], "chat",
+                           r["doc_id"] + "#onp") for r in res if len(r["gen"]) >= 8]
+            meta = TokenStore.build(exs).save(proc / a.out_tag / f"onpolicy_{a.suffix}_train.npz")
+            print("custom", meta, "gen tokens", sum(len(r["gen"]) for r in res), flush=True)
+            return
         for split in ("train", "val"):
             store = TokenStore.load(proc / a.tag / f"{split}.npz")
             quota = {k: max(1, int(v * a.quota_scale)) for k, v in QUOTAS[split].items()}

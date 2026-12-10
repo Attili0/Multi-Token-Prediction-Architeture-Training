@@ -79,12 +79,17 @@ def teacher_forward_multi(
     ts: list[int],
     horizon: int,
     validate: bool = False,
+    out_device: torch.device | str | None = None,
 ) -> list[TeacherBatch]:
     """One frozen-target forward over ``input_ids`` serving several drafting windows.
 
     The target is causal, so K/V and hidden states at positions < t are identical whether the sequence is cut at
     t+H (``teacher_forward``) or run longer: every window t (newest-token index) can share the same forward.
     Window t uses KV[:t], hidden[t-1], inputs x_t..x_{t+H-1}, teacher logits at positions t..t+H-1.
+
+    The returned tensors are small copies: the large ``logits`` tensor of the forward (up to ~0.5 GiB) is released on
+    return instead of being kept alive by views during the assistant's backward. With ``out_device`` the shared KV is
+    moved there ONCE per sequence (not once per window).
     """
     if input_ids.shape[0] != 1:
         raise ValueError("teacher_forward_multi supports batch size 1")
@@ -107,18 +112,71 @@ def teacher_forward_multi(
         raise RuntimeError("target did not return shared_kv_states")
     if validate:
         validate_shared_kv(out.shared_kv_states, target.config.get_text_config(), seq_len=ids.shape[1])
-    hidden = out.hidden_states[-1]
+    hidden = out.hidden_states[-1][:, : max(ts)]
+    kv_all = crop_kv(out.shared_kv_states, max(ts))
+    dev = out_device if out_device is not None else hidden.device
+    kv_all = {k: (v[0].to(dev), v[1].to(dev)) for k, v in kv_all.items()}
+    hidden = hidden.to(dev)
     batches = []
     for t in ts:
         batches.append(
             TeacherBatch(
                 prefix_len=t,
                 horizon=horizon,
-                prefix_kv=crop_kv(out.shared_kv_states, t),
-                last_hidden=hidden[:, t - 1 : t, :].detach(),
-                teacher_logits=out.logits[:, t - lo : t - lo + horizon].detach(),
+                prefix_kv=crop_kv(kv_all, t),
+                last_hidden=hidden[:, t - 1 : t, :].detach().clone(),
+                teacher_logits=out.logits[:, t - lo : t - lo + horizon].detach().clone().to(dev if out_device is not None else out.logits.device),
                 draft_inputs=input_ids[:, t : t + horizon].clone(),
                 targets=input_ids[:, t + 1 : t + 1 + horizon].clone(),
             )
         )
     return batches
+
+
+@dataclass
+class StackedWindows:
+    """Several drafting windows (different prefix lengths) stacked into one assistant batch."""
+
+    prefix_kv: KVDict  # [B, kv_heads, Tmax, d], LEFT-padded with zeros
+    attention_mask: torch.Tensor  # [B, Tmax] long, 0 on the left padding
+    position_ids: torch.Tensor  # [B, 1], t of each window
+    last_hidden: torch.Tensor  # [B, 1, backbone_hidden]
+    draft_inputs: torch.Tensor  # [B, H]
+    teacher_logits: torch.Tensor  # [B, H, V]
+    targets: torch.Tensor  # [B, H]
+    prefix_len: int  # Tmax
+
+
+def stack_windows(tbs: list[TeacherBatch], device: torch.device | str) -> StackedWindows:
+    """Stack windows of ONE sequence (batch size 1 each) into a single batch for the assistant.
+
+    The assistant's attention masks are position-invariant (the sliding mask is built by flipping the KV axis), so
+    padding goes on the LEFT and is masked out; RoPE is already baked into the target's keys, and every window keeps
+    its own constant position id t. The result is numerically the same as running each window alone
+    (``tests/gemma4/test_window_batching.py``) but amortises weight reads / kernel launches over all windows.
+    """
+    tmax = max(tb.prefix_len for tb in tbs)
+    kv: KVDict = {}
+    for name in tbs[0].prefix_kv:
+        ks, vs = [], []
+        for tb in tbs:
+            k, v = tb.prefix_kv[name]
+            pad = tmax - k.shape[2]
+            if pad:
+                k = torch.nn.functional.pad(k, (0, 0, pad, 0))
+                v = torch.nn.functional.pad(v, (0, 0, pad, 0))
+            ks.append(k.to(device)); vs.append(v.to(device))
+        kv[name] = (torch.cat(ks, 0), torch.cat(vs, 0))
+    mask = torch.zeros(len(tbs), tmax, dtype=torch.long, device=device)
+    for i, tb in enumerate(tbs):
+        mask[i, tmax - tb.prefix_len :] = 1
+    return StackedWindows(
+        prefix_kv=kv,
+        attention_mask=mask,
+        position_ids=torch.tensor([[tb.prefix_len] for tb in tbs], dtype=torch.long, device=device),
+        last_hidden=torch.cat([tb.last_hidden.to(device) for tb in tbs], 0),
+        draft_inputs=torch.cat([tb.draft_inputs for tb in tbs], 0),
+        teacher_logits=torch.cat([tb.teacher_logits for tb in tbs], 0),
+        targets=torch.cat([tb.targets for tb in tbs], 0),
+        prefix_len=tmax,
+    )

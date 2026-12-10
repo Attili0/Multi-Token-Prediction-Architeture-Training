@@ -52,6 +52,8 @@ class HardwareConfig(_Strict):
     target_device_map: str = "auto"
     target_max_memory: dict[int, str] = {}
     assistant_device: str = "cuda:0"
+    # >0: explicit split of the target between two GPUs: embeddings + the first N decoder layers on cuda:0, the rest on cuda:1
+    target_layers_on_first_gpu: int = 0
 
 
 class TrainingConfig(_Strict):
@@ -81,6 +83,8 @@ class TrainingConfig(_Strict):
     domain_weights: dict[str, float] = {}
     eval_sequences: int = 200
     eval_positions_per_seq: int = 4
+    freeze_output_embedding: bool = False  # keep the assistant's (tied) output embedding at its original weights
+    window_batch: int = 1  # drafting windows of one sequence run through the assistant as one batch (1 = legacy)
 
     @field_validator("optimizer")
     @classmethod
@@ -93,6 +97,7 @@ class TrainingConfig(_Strict):
 class LossConfig(_Strict):
     type: str = "kl_plus_ce"
     temperature: float = 1.0
+    student_softcap: float | None = None  # apply c*tanh(x/c) to the assistant logits inside the loss (target uses c=30)
     kl_weight: float = 1.0
     ce_weight: float = 0.1
     horizon_weights: list[float] = [1.0, 0.8, 0.6, 0.4]

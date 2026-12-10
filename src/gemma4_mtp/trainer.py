@@ -18,9 +18,10 @@ from .config import Config
 from .data import BatchSampler, SequenceSampler, TokenStore
 from .distillation_loss import distillation_loss
 from .io_utils import write_json_atomic
+from .load_monitor import LoadMonitor
 from .metrics import MeanTracker
 from .model_loader import gpu_memory_snapshot, to_dtype
-from .teacher_forward import teacher_forward, teacher_forward_multi
+from .teacher_forward import stack_windows, teacher_forward, teacher_forward_multi
 from .thermal import wait_if_hot
 
 log = logging.getLogger(__name__)
@@ -116,38 +117,61 @@ def evaluate(cfg: Config, target, assistant, store: TokenStore, embed_fn, autoca
     return {"overall": overall.as_dict(), "per_domain": {d: t.as_dict() for d, t in per_domain.items()}}
 
 
-def train_step_multi(cfg: Config, target, assistant, ids: torch.Tensor, ts: list[int], embed_fn, autocast_dtype,
-                     train: bool = True, scale: float = 1.0) -> dict:
-    """One sequence = one frozen-target forward + len(ts) assistant rollouts (+ backward per window if ``train``).
+def train_step_group(cfg: Config, target, assistant, seqs: list[tuple[torch.Tensor, list[int]]], embed_fn,
+                     autocast_dtype, train: bool = True, scale: float = 1.0, before_forward=None) -> dict:
+    """Several sequences = one assistant batch.
 
-    Returns the mean over windows of: loss, kl[H], top1[H] (vs teacher argmax), accepted_len (vs teacher argmax),
+    First one frozen-target forward per sequence (collecting all drafting windows), then the assistant runs the windows
+    in chunks of ``training.window_batch`` (+ backward if ``train``). Every sequence weighs the same regardless of its
+    number of windows, so the gradient equals accumulating ``train_step_multi`` over the sequences with scale 1/n —
+    but the assistant's weights are read and its gradients written once per chunk instead of once per window.
+
+    Returns the weighted means of: loss, kl[H], top1[H] (vs teacher argmax), accepted_len (vs teacher argmax),
     accepted_len_data (assistant argmax chain vs the actual next tokens of the sequence).
     """
     h = cfg.training.draft_horizon
-    tbs = teacher_forward_multi(target, ids, ts, h)
     dev = next(assistant.parameters()).device
+    windows, weights = [], []
+    for ids, ts in seqs:
+        if before_forward is not None:
+            before_forward()
+        batch = teacher_forward_multi(target, ids, ts, h, out_device=dev)
+        windows += batch
+        weights += [1.0 / (len(batch) * len(seqs))] * len(batch)
     acc = {"loss": 0.0, "kl": 0.0, "top1": 0.0, "accepted_len": 0.0, "accepted_len_data": 0.0, "ce": 0.0}
-    for tb in tbs:
-        kv = {k: (v[0].to(dev), v[1].to(dev)) for k, v in tb.prefix_kv.items()}
+    wb = max(1, cfg.training.window_batch)
+    for i in range(0, len(windows), wb):
+        sw = stack_windows(windows[i : i + wb], dev)
+        w = torch.tensor(weights[i : i + wb], dtype=torch.float32, device=dev)
+        frac = float(w.sum())
         with torch.set_grad_enabled(train), torch.autocast(device_type=dev.type, dtype=autocast_dtype):
-            logits, _ = rollout(assistant, embed_fn, tb.draft_inputs.to(embed_fn.weight.device),
-                                tb.last_hidden.to(dev), kv, tb.prefix_len, h)
+            logits, _ = rollout(assistant, embed_fn, sw.draft_inputs.to(embed_fn.weight.device), sw.last_hidden,
+                                sw.prefix_kv, sw.prefix_len, h, attention_mask=sw.attention_mask,
+                                position_ids=sw.position_ids)
         out = distillation_loss(
-            logits, tb.teacher_logits, cfg.loss.horizon_weights, cfg.loss.temperature,
+            logits, sw.teacher_logits, cfg.loss.horizon_weights, cfg.loss.temperature,
             cfg.loss.kl_weight if cfg.loss.type != "ce" else 0.0,
             cfg.loss.ce_weight if cfg.loss.type == "kl_plus_ce" else 0.0,
+            sample_weights=w,
+            student_softcap=cfg.loss.student_softcap,
         )
         if train:
-            (out.loss * scale / len(tbs)).backward()
+            (out.loss * scale * frac).backward()
         with torch.no_grad():
-            dmatch = (logits.argmax(-1).cpu() == tb.targets.cpu()).float()
-        acc["loss"] += out.loss.item() / len(tbs)
-        acc["kl"] = acc["kl"] + out.kl.cpu() / len(tbs)
-        acc["ce"] = acc["ce"] + out.ce.cpu() / len(tbs)
-        acc["top1"] = acc["top1"] + out.top1_match.cpu() / len(tbs)
-        acc["accepted_len"] += out.accepted_len.item() / len(tbs)
-        acc["accepted_len_data"] += dmatch.cumprod(dim=1).sum(dim=1).mean().item() / len(tbs)
+            dmatch = (logits.argmax(-1) == sw.targets.to(logits.device)).float()
+        acc["loss"] += out.loss.item() * frac
+        acc["kl"] = acc["kl"] + out.kl.cpu() * frac
+        acc["ce"] = acc["ce"] + out.ce.cpu() * frac
+        acc["top1"] = acc["top1"] + out.top1_match.cpu() * frac
+        acc["accepted_len"] += out.accepted_len.item() * frac
+        acc["accepted_len_data"] += float((dmatch.cumprod(dim=1).sum(dim=1) * w.to(dmatch.device)).sum())
     return acc
+
+
+def train_step_multi(cfg: Config, target, assistant, ids: torch.Tensor, ts: list[int], embed_fn, autocast_dtype,
+                     train: bool = True, scale: float = 1.0) -> dict:
+    """One sequence: one frozen-target forward + len(ts) drafting windows (see ``train_step_group``)."""
+    return train_step_group(cfg, target, assistant, [(ids, ts)], embed_fn, autocast_dtype, train, scale)
 
 
 @torch.no_grad()
@@ -190,6 +214,10 @@ def run_training(cfg: Config, target, assistant, train_store: TokenStore, val_st
     assistant.train()
     if t.gradient_checkpointing:
         assistant.gradient_checkpointing_enable()
+    if t.freeze_output_embedding:
+        head = assistant.get_output_embeddings().weight
+        head.requires_grad_(False)
+        log.info("output embedding frozen (%.1f M parameters not trained)", head.numel() / 1e6)
     optimizer = make_optimizer(assistant, cfg)
     scheduler = make_scheduler(optimizer, cfg)
     bos = getattr(target.config.get_text_config(), "bos_token_id", None)
@@ -220,17 +248,22 @@ def run_training(cfg: Config, target, assistant, train_store: TokenStore, val_st
     log_path = run_dir / "train_log.jsonl"
     track = MeanTracker()
     t0 = time.time()
+    last_log = t0
     reserved0 = None
+    monitor = LoadMonitor() if torch.cuda.is_available() else None
+    if monitor:
+        monitor.start()
     while step < t.max_steps:
         optimizer.zero_grad(set_to_none=True)
+        seqs = []
         for _ in range(t.gradient_accumulation_steps):
-            wait_if_hot(f"train step {step}")
             ids, ts, _ = sampler.next()
-            r = train_step_multi(cfg, target, assistant, ids, ts, embed_fn, autocast_dtype, True,
-                                 1.0 / t.gradient_accumulation_steps)
+            seqs.append((ids, ts))
             tokens_seen += ids.numel()
-            for key, val in r.items():
-                track.update(key, val)
+        r = train_step_group(cfg, target, assistant, seqs, embed_fn, autocast_dtype, True, 1.0,
+                             before_forward=lambda: wait_if_hot(f"train step {step}"))
+        for key, val in r.items():
+            track.update(key, val)
         gnorm = torch.nn.utils.clip_grad_norm_(assistant.parameters(), t.max_grad_norm)
         if not torch.isfinite(gnorm):
             raise FloatingPointError(f"non-finite grad norm at step {step}: {gnorm}")
@@ -240,11 +273,17 @@ def run_training(cfg: Config, target, assistant, train_store: TokenStore, val_st
 
         if step % t.log_steps == 0:
             mem = gpu_memory_snapshot()
-            rec = {"step": step, "tokens": tokens_seen, "lr": scheduler.get_last_lr()[0],
-                   "grad_norm": float(gnorm), "elapsed_s": time.time() - t0, "gpu": mem, **track.as_dict()}
+            now = time.time()
+            sec_per_step, last_log = (now - last_log) / t.log_steps, now  # includes eval/checkpoint/pauses in between
+            load = monitor.pop_summary() if monitor else {}
+            rec = {"step": step, "tokens": tokens_seen, "lr": scheduler.get_last_lr()[0], "grad_norm": float(gnorm),
+                   "elapsed_s": now - t0, "sec_per_step": sec_per_step, "load": load, "gpu": mem, **track.as_dict()}
             with open(log_path, "a", encoding="utf-8") as f:
                 f.write(json.dumps(rec) + "\n")
-            log.info("step %d loss %.4f acc_len %.3f gnorm %.3f", step, rec["loss"], rec["accepted_len"], rec["grad_norm"])
+            log.info("step %d loss %.4f acc_len %.3f gnorm %.3f | %.2f s/step | %s", step, rec["loss"], rec["accepted_len"],
+                     rec["grad_norm"], sec_per_step, " | ".join(
+                         f"gpu{g} sm {v['util_sm']}% memctl {v['util_mem']}% {v['power_w']}W mem {v['mem_c']}/{v['mem_c_max']}C "
+                         f"core {v['core_c']}C vram {v['vram_gib_max']}GiB" for g, v in load.items()))
             track.reset()
             res = sum(m["reserved_gib"] for m in mem)
             reserved0 = reserved0 or res

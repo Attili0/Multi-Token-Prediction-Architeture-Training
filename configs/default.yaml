@@ -33,6 +33,10 @@ hardware:
   target_device_map: auto          # auto | balanced | explicit (see target_max_memory)
   target_max_memory: {0: 17GiB, 1: 20GiB}   # leave room on cuda:0 for the trainable assistant
   assistant_device: cuda:0
+  # Memory budget (measured, RTX 3090 24 GiB): cuda:0 = embeddings 1.9 + 14 layers 5.9 + assistant+AdamW+batch of
+  # 32 windows 7.9 = 15.7 GiB; cuda:1 = 34 layers 14.4 + transient 0.5 = 14.9 GiB. >=7 GiB left on each card for the
+  # CUDA context and allocator fragmentation. 0 disables (then target_device_map / target_max_memory are used).
+  target_layers_on_first_gpu: 14
 
 training:
   seed: 42

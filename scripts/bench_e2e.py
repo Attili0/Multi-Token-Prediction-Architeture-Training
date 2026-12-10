@@ -39,11 +39,12 @@ class VramSampler(threading.Thread):
 
 
 def start_server(server: Path, model: Path, ctx: int, draft: Path | None, n_max: int, port: int, env: dict,
-                 np_slots: int = 1) -> subprocess.Popen:
+                 np_slots: int = 1, extra: list[str] | None = None) -> subprocess.Popen:
     cmd = [str(server), "-m", str(model), "-ngl", "999", "-fa", "on", "-c", str(ctx), "--port", str(port),
            "--host", "127.0.0.1", "--parallel", str(np_slots)]
     if draft is not None:
         cmd += ["--model-draft", str(draft), "--spec-type", "draft-mtp", "--spec-draft-n-max", str(n_max)]
+    cmd += extra or []  # later flags override earlier ones
     proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True, env=env)
     for _ in range(900):
         try:
@@ -77,10 +78,11 @@ def main() -> None:
     ap.add_argument("--gpu", default=None, help="CUDA_VISIBLE_DEVICES for the server (default: all)")
     ap.add_argument("--port", type=int, default=8089)
     ap.add_argument("--output", required=True)
+    ap.add_argument("--target", default=None, help="target GGUF (default: the TrevorJS Q8_0); only for reference controls")
     a = ap.parse_args()
     cfg = config_from_args(a)
     server = cfg.paths.llama_cpp / "build" / "bin" / "llama-server"
-    target = cfg.paths.target_q8_gguf_dir / cfg.models.target_gguf_file
+    target = Path(a.target) if a.target else cfg.paths.target_q8_gguf_dir / cfg.models.target_gguf_file
     pf = Path(a.prompts) if a.prompts else cfg.paths.datasets / "eval" / "eval_prompts.json"
     pdoc = json.loads(pf.read_text(encoding="utf-8"))
     prompts = pdoc["prompts"]
@@ -89,7 +91,7 @@ def main() -> None:
         env["CUDA_VISIBLE_DEVICES"] = a.gpu
     ctx = max(len(p["ids"]) for p in prompts) + a.out_len + 64
     res: dict = {"prompt_set_sha256": pdoc["sha256"], "out_len": a.out_len, "draft_n_max": a.draft_n_max,
-                 "gpu": a.gpu, "variants": {}}
+                 "gpu": a.gpu, "target": str(target), "variants": {}}
     for spec in a.variant:
         name, path = spec.split("=", 1)
         draft = None if path == "none" else Path(path)

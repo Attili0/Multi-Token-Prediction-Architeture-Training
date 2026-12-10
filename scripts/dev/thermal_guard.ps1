@@ -101,9 +101,14 @@ function Sample {
     }
     $gpus
 }
+$lastGood = @{}  # k -> @{mem; hot; at}; a failed OCR frame reuses the last good value for up to 30 s instead of flapping to 'unknown'
 do {
     $t0 = Get-Date
     try { $g = Sample } catch { $g = @{}; Write-Warning $_.Exception.Message }
+    foreach ($k in @($g.Keys)) {
+        if ($null -ne $g[$k].mem_c) { $lastGood[$k] = @{ mem = $g[$k].mem_c; hot = $g[$k].hotspot_c; at = Get-Date } }
+        elseif ($lastGood.ContainsKey($k) -and ((Get-Date) - $lastGood[$k].at).TotalSeconds -le 30) { $g[$k].mem_c = $lastGood[$k].mem; $g[$k].hotspot_c = $lastGood[$k].hot; $g[$k].src = "held last good (OCR miss)" }
+    }
     $obj = @{ ts = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); gpus = $g }
     $json = $obj | ConvertTo-Json -Depth 5
     $tmp = Join-Path $OutDir "status.json.tmp"; [IO.File]::WriteAllText($tmp, $json)

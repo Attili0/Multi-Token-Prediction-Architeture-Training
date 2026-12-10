@@ -62,6 +62,7 @@ def rollout(
     prefix_len: int,
     horizon: int,
     attention_mask: torch.Tensor | None = None,
+    position_ids: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Teacher-forced unroll. Returns logits [B, H, V] and the projected hiddens [B, H, D].
 
@@ -72,7 +73,7 @@ def rollout(
     device = init_hidden.device
     if attention_mask is None:
         attention_mask = torch.ones(b, prefix_len, dtype=torch.long, device=device)
-    pos = prefix_position_ids(b, prefix_len, device)
+    pos = position_ids if position_ids is not None else prefix_position_ids(b, prefix_len, device)
     hidden = init_hidden
     logits, hiddens = [], []
     for j in range(horizon):

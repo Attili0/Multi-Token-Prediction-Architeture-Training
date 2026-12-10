@@ -36,6 +36,8 @@ def distillation_loss(
     temperature: float = 1.0,
     kl_weight: float = 1.0,
     ce_weight: float = 0.1,
+    sample_weights: torch.Tensor | None = None,  # [B], relative weight of each window (None = uniform mean)
+    student_softcap: float | None = None,
 ) -> LossOutput:
     if assistant_logits.shape != teacher_logits.shape:
         raise ValueError(f"shape mismatch {tuple(assistant_logits.shape)} vs {tuple(teacher_logits.shape)}")
@@ -45,7 +47,12 @@ def distillation_loss(
     if not mask.any():
         raise FloatingPointError("teacher logits have no finite vocabulary entry")
     t = teacher_logits[..., mask] / temperature
-    a = assistant_logits.float()[..., mask] / temperature
+    a = assistant_logits.float()[..., mask]
+    if student_softcap:
+        # The Gemma 4 target soft-caps its logits (c * tanh(x / c)); the assistant does not. Applying the same
+        # monotonic transform here compares like with like: it never changes the assistant's argmax or ranking.
+        a = student_softcap * torch.tanh(a / student_softcap)
+    a = a / temperature
     if not torch.isfinite(a).all():
         raise FloatingPointError("non-finite assistant logits on valid vocabulary entries")
     t_logp = F.log_softmax(t, dim=-1)
@@ -55,18 +62,20 @@ def distillation_loss(
     t_arg = t.argmax(dim=-1)  # [B, H]
     ce = F.nll_loss(a_logp.reshape(b * h, -1), t_arg.reshape(-1), reduction="none").view(b, h)
     w = torch.tensor(horizon_weights[:h], dtype=torch.float32, device=kl.device)
-    loss = ((kl_weight * kl + ce_weight * ce) * w).mean(dim=0).sum() / w.sum()
+    sw = torch.ones(b, device=kl.device) if sample_weights is None else sample_weights.to(kl.device, torch.float32)
+    sw = sw / sw.sum()
+    loss = ((((kl_weight * kl + ce_weight * ce) * w).sum(dim=1) / w.sum()) * sw).sum()
     if not torch.isfinite(loss):
         raise FloatingPointError(
             f"non-finite loss: kl={kl.detach().cpu().tolist()} ce={ce.detach().cpu().tolist()}"
         )
     match = (a.argmax(dim=-1) == t_arg).float()  # [B, H]
-    accepted = match.cumprod(dim=1).sum(dim=1).mean()
+    accepted = (match.cumprod(dim=1).sum(dim=1) * sw).sum()
     return LossOutput(
         loss=loss,
-        kl=kl.detach().mean(dim=0),
-        ce=ce.detach().mean(dim=0),
-        top1_match=match.mean(dim=0),
+        kl=(kl.detach() * sw[:, None]).sum(dim=0),
+        ce=(ce.detach() * sw[:, None]).sum(dim=0),
+        top1_match=(match * sw[:, None]).sum(dim=0),
         accepted_len=accepted.detach(),
         num_valid_vocab=int(mask.sum()),
     )

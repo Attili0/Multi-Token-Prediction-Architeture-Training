@@ -1,6 +1,20 @@
 # Progress — Gemma 4 12B MTP adaptation
 
-Last updated: 2026-12-08. A phase is "done" only with passing tests and recorded evidence (CLAUDE.md §8).
+Last updated: 2026-12-10. A phase is "done" only with passing tests and recorded evidence (CLAUDE.md §8).
+
+## Final status (2026-12-10) — development closed by the user
+The full account, with figures and reproduction commands, is in [RELATORIO.md](RELATORIO.md). The sections below this one are
+the historical log of 2026-12-08 and are superseded where they differ.
+
+| Completion criterion (CLAUDE.md §8) | Status | Evidence |
+|---|---|---|
+| 1. Adapted MTP loads with TrevorJS Q8_0 in llama.cpp | met | H9, `reports/e2e_h9_{clean,sens}.json` |
+| 2. Real speculative decoding runs | met | same |
+| 3. Correctness tests pass | met for greedy: 40/40 pytest (2026-12-10); greedy divergence explained by numerics (EXPERIMENTS.md §7.12). Sampling not validated | `reports/divergence_clean.json` |
+| 4. Speedup demonstrated | met: llama.cpp 2.14x (clean) / 2.00x (sensitive), vLLM 2.30x / 2.07x vs no MTP; small gain over the original MTP | RELATORIO.md §5 |
+| 5. Reproducible commands | documented, not re-executed end to end | RELATORIO.md §9 |
+
+Not done: non-greedy sampling validation, HauhauCS baseline, long-context benchmarks, ranking-aware loss.
 
 ## Directive changes vs. `gemma4_mtp_training.md`
 | Spec says | Now | Reason |

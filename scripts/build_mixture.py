@@ -21,7 +21,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(); add_config_args(ap)
     ap.add_argument("--out-tag", required=True)
     ap.add_argument("--part", action="append", required=True)
-    ap.add_argument("--val", required=True)
+    ap.add_argument("--val", action="append", required=True, help="repeatable: val parts are concatenated")
     ap.add_argument("--max-examples", type=int, default=0, help="optional cap per part before repeating")
     a = ap.parse_args(); cfg = config_from_args(a)
     proc = cfg.paths.datasets / "processed"
@@ -35,7 +35,11 @@ def main() -> None:
         man["parts"].append({"path": path, "examples": n, "repeat": int(rep or 1), "tokens": int(sum(len(e.ids) for e in base))})
     out = proc / a.out_tag
     man["train"] = TokenStore.build(exs).save(out / "train.npz")
-    man["val"] = TokenStore.load(proc / a.val).save(out / "val.npz")
+    vexs = []
+    for v in a.val:
+        vs = TokenStore.load(proc / v)
+        vexs.extend(vs[i] for i in range(len(vs)))
+    man["val"] = TokenStore.build(vexs).save(out / "val.npz")
     write_json_atomic(out / "mixture_manifest.json", man)
     print(man)
 

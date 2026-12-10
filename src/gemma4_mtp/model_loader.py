@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 
 import torch
@@ -10,6 +11,10 @@ import torch
 from .config import Config
 
 log = logging.getLogger(__name__)
+
+# Transformers would otherwise fetch optional compute kernels from the Hub while loading a model: unpinned remote
+# code, and a hard failure when the network is unreliable. Keep every run on the installed, locked code.
+os.environ.setdefault("USE_HUB_KERNELS", "NO")
 
 _DTYPES = {"bfloat16": torch.bfloat16, "float16": torch.float16, "float32": torch.float32}
 
@@ -40,16 +45,63 @@ def build_max_memory(cfg: Config) -> dict[int | str, str] | None:
     return mm
 
 
-def load_target(cfg: Config, path: str | Path | None = None, device_map=None):
-    """Load the frozen TrevorJS target (Gemma4UnifiedForConditionalGeneration), eval + no grad."""
+def split_device_map(path: str | Path, n_first: int) -> dict[str, int]:
+    """Explicit two-GPU map: token embeddings, lm_head and decoder layers < ``n_first`` on GPU 0, everything else on GPU 1.
+
+    Module names are discovered from the (empty) model, never hardcoded beyond ``embed_tokens`` / ``lm_head`` / ``layers``.
+    """
+    from accelerate import init_empty_weights
+    from transformers import AutoConfig, AutoModelForImageTextToText
+
+    with init_empty_weights():
+        skeleton = AutoModelForImageTextToText.from_config(AutoConfig.from_pretrained(str(path)))
+    dmap: dict[str, int] = {}
+    n_layers_found = 0
+
+    def walk(module: torch.nn.Module, prefix: str) -> None:
+        nonlocal n_layers_found
+        for name, child in module.named_children():
+            full = f"{prefix}{name}"
+            if name in ("model", "language_model"):
+                walk(child, full + ".")
+            elif name == "layers" and "language_model" in prefix:
+                n_layers_found = len(child)
+                for i in range(len(child)):
+                    dmap[f"{full}.{i}"] = 0 if i < n_first else 1
+            elif name in ("embed_tokens", "lm_head") or "rotary" in name:
+                dmap[full] = 0
+            else:
+                dmap[full] = 1
+
+    walk(skeleton, "")
+    if not 0 < n_first < n_layers_found:
+        raise ValueError(f"target_layers_on_first_gpu={n_first} must be in 1..{n_layers_found - 1}")
+    return dmap
+
+
+def load_target(cfg: Config, path: str | Path | None = None, device_map=None, load_in_8bit: bool = False):
+    """Load the frozen TrevorJS target (Gemma4UnifiedForConditionalGeneration), eval + no grad.
+
+    ``load_in_8bit`` uses Transformers' own 8-bit format (bitsandbytes), which is not the same as GGUF Q8_0.
+    """
     from transformers import AutoModelForImageTextToText
 
     path = path or cfg.paths.target_bf16
+    n_first = cfg.hardware.target_layers_on_first_gpu
+    max_memory = build_max_memory(cfg)
+    if device_map is None and n_first > 0 and torch.cuda.device_count() >= 2:
+        device_map, max_memory = split_device_map(path, n_first), None
+    extra = {}
+    if load_in_8bit:
+        from transformers import BitsAndBytesConfig
+
+        extra["quantization_config"] = BitsAndBytesConfig(load_in_8bit=True)
     model = AutoModelForImageTextToText.from_pretrained(
         str(path),
+        **extra,
         dtype=to_dtype(cfg.models.target_dtype),
         device_map=device_map or cfg.hardware.target_device_map,
-        max_memory=build_max_memory(cfg),
+        max_memory=max_memory,
     )
     freeze(model)
     return model

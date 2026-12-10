@@ -11,5 +11,10 @@ training:
   eval_positions_per_seq: 4
   early_stopping_patience: 100        # keep full-length runs comparable; best checkpoint is still tracked
   learning_rate: 2.0e-5
+  # Load/speed optimisation (user goal: shift work from the memory subsystem to the cores, lower GDDR6X temperature).
+  # window_batch 32 = all windows of one optimizer step (4 sequences x 8) in ONE assistant forward/backward.
+  # Checkpointing off avoids recomputing the assistant (probe: +0.3 GiB at 32 windows, fits with the 14/34 layer split).
+  window_batch: 32
+  gradient_checkpointing: false
 loss:
   ce_weight: 0.1
