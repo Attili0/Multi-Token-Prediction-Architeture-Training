@@ -1,0 +1,49 @@
+{
+  "exe": "/opt/strata/components/shapes/q4_lite/engine/0.1.77-linux-x86_64-cuda-cuda13/strata",
+  "lib_dirs": [
+    "/opt/strata/components/shapes/q4_lite/engine/0.1.77-linux-x86_64-cuda-cuda13"
+  ],
+  "args": [
+    "--pack",
+    "/prep/pack",
+    "--native",
+    "/prep/trunk40.gguf",
+    "--native-dense-gguf",
+    "/prep/trunk40.gguf",
+    "--ple-gguf",
+    "/models/Qwen4-35B-A3B-Q8_0.gguf",
+    "--expert-profile",
+    "/prep/expert-profile-40x256.bin",
+    "--expert-cache",
+    "auto",
+    "--prefill",
+    "4096",
+    "--vram-reserve-mib",
+    "512",
+    "--kv",
+    "int8",
+    "--spec",
+    "2",
+    "--max-context",
+    "16384"
+  ],
+  "cwd": "/opt/strata/terminal",
+  "tokenizer": "/prep/pack/tokenizer",
+  "model_name": "qwen4-35b-a3b-ud-q8_k_xl",
+  "arch": "qwen4exp_q4_lite",
+  "drafting": "mtp",
+  "effort": "high",
+  "thinking": "on",
+  "gpu": [
+    0,
+    1
+  ],
+  "gpus_asked": true,
+  "layer_split": "auto",
+  "log": "/prep/strata-engine.log",
+  "qwen4_mtp": "/prep/mtp-rt",
+  "qwen4_mtp_mode": "on",
+  "qwen4_mtp_spec": 4,
+  "answer_room": false,
+  "repeat_stop_tokens": 0
+}

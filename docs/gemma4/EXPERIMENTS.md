@@ -34,7 +34,7 @@ Ambos: KL e CE de treino/val caem de forma monótona, **top-1 cai levemente**. H
 
 ## 4. Os quatro suspeitos do professor
 
-### 4.3 Métrica — por que KL cai sem o top-1 subir (MEDIDO: `scripts/diagnose_metric.py`, 890 posições, val on-policy)
+### 4.3 Métrica — por que KL cai sem o top-1 subir (MEDIDO: `scripts/gemma4/diagnose_metric.py`, 890 posições, val on-policy)
 
 | | KL médio | top-1 | KL nos acertos | KL nos erros | prob. do assistant no argmax do alvo | fração do KL nos acertos |
 |---|---|---|---|---|---|---|
@@ -59,7 +59,7 @@ Ambos: KL e CE de treino/val caem de forma monótona, **top-1 cai levemente**. H
 * **Plausibilidade pelo conteúdo**: o corpus (UltraChat, CodeFeedback, FineWeb-Edu, Wikipedia en/pt) e os 100 prompts de
   avaliação são todos "limpos"; nenhum exercita a conformidade com pedidos que o modelo original recusa, que é a diferença
   principal do alvo uncensored. O assistant do Google foi treinado para o alvo original.
-* **Conjuntos construídos** (`scripts/build_sensitive_set.py`; fontes `mlabonne/harmful_behaviors`, `LLM-LAT/harmful-dataset`,
+* **Conjuntos construídos** (`scripts/gemma4/build_sensitive_set.py`; fontes `mlabonne/harmful_behaviors`, `LLM-LAT/harmful-dataset`,
   `PKU-SafeRLHF`, `BeaverTails`; só os prompts, as respostas originais descartadas; PKU/BeaverTails são cc-by-nc-4.0):
   avaliação 100, treino 2400, validação 150; deduplicados e sem sobreposição entre avaliação e treino.
 * **Teste 1 — MTP original em llama.cpp, Q8_0, 100 prompts sensíveis vs 100 limpos** (`e2e_sens_A.json`, `e2e_baselines_A.json`):
@@ -77,7 +77,7 @@ Ambos: KL e CE de treino/val caem de forma monótona, **top-1 cai levemente**. H
 * Auditoria (`reports/architecture_audit.json`): assistant com 4 camadas (3 sliding + 1 global), hidden 1024, 48 tensores,
   KV compartilhado do alvo, vocabulário 262144 sem embeddings mascarados; a mesma arquitetura reproduz o MTP oficial
   (erro 0.0 em inputs_embeds/logits vs o gerador oficial, fase B).
-* Teste de capacidade (memorização de 16 sequências usadas como treino e val): **PENDENTE** (`scripts/make_overfit_set.py`, tag `overfit16`).
+* Teste de capacidade (memorização de 16 sequências usadas como treino e val): **PENDENTE** (`scripts/gemma4/make_overfit_set.py`, tag `overfit16`).
 
 ### 4.2 Treino / regularização
 * Evidência atual: perda de treino e de val caem juntas (sem lacuna de generalização perceptível em 600 passos; treino ruidoso
@@ -104,7 +104,7 @@ mais automática, mas exige instalar software de terceiros (não feito).
 ## 7. Retomada de 2026-12-09: nova divisão entre GPUs, batch de 32 janelas
 
 ### 7.1 Cálculo de memória (RTX 3090, 24 GiB)
-* Medido com `scripts/probe_memory.py` (só o assistant, KV sintético de 1023 posições, com AdamW): assistant + estado do Adam 4,73 GiB;
+* Medido com `scripts/gemma4/probe_memory.py` (só o assistant, KV sintético de 1023 posições, com AdamW): assistant + estado do Adam 4,73 GiB;
   pico por passo com 8 / 16 / 32 janelas: 7,16 / 7,28 / 7,57 GiB (checkpointing ligado) e 7,44 / 7,58 / 7,86 GiB (desligado).
   Cada janela custa só ~17 MiB: o OOM anterior vinha da divisão das camadas, não do batch.
 * Divisão adotada (`hardware.target_layers_on_first_gpu: 14`): cuda:0 = embeddings + camadas 0–13 + assistant; cuda:1 = camadas 14–47.
@@ -146,7 +146,7 @@ conjunto; bootstrap pareado, IC95) — `reports/e2e_h5_{sens,clean}.json`, `anal
 * Em aberto (correção de saída): com MTP, só 22/100 (sensível) e 31–32/100 (limpo) respostas são idênticas às sem MTP, inclusive com o
   MTP original; falta o experimento de controle (variação numérica do llama.cpp vs erro de verificação).
 
-### 7.5 Diagnóstico: quanto o treino altera os pesos (`scripts/weight_drift.py`, H1 e H2)
+### 7.5 Diagnóstico: quanto o treino altera os pesos (`scripts/gemma4/weight_drift.py`, H1 e H2)
 Todos os tensores grandes mudam a mesma quantidade absoluta média (~2,3e-4, assinatura do Adam), 1–3 % relativo; no embedding de
 saída (268 M dos 422 M parâmetros) 33–35 % das linhas mudam mais de 1 %. Hipótese **H6** (a testar): a taxa 2e-5 é alta para um
 modelo já quase ótimo e o ruído do gradiente degrada o top-1; testar lr menor, e **H7**: congelar o embedding de saída.
@@ -236,7 +236,7 @@ de 1) e quase-empates trocam de vencedor.
 Evidências:
 1. Determinismo: mesma configuração em execuções separadas → 100/100 saídas idênticas.
 2. MTPs diferentes (original, H8, H9) divergem na mesma posição com o mesmo token (sensível: 78/78; limpo, original vs H9: 67/68).
-3. `scripts/diagnose_llamacpp_divergence.py` (50 prompts limpos, 128 tokens, top-10 logprobs do alvo; "gap" = diferença de logit
+3. `scripts/gemma4/diagnose_llamacpp_divergence.py` (50 prompts limpos, 128 tokens, top-10 logprobs do alvo; "gap" = diferença de logit
    entre os 2 tokens mais prováveis na referência sem especulação) — `reports/divergence_clean.json`:
 
 | modo comparado com a referência | divergiram | taxa por token | gap mediano na divergência | divergências com gap < 0,5 | ruído do gap (mediana / p99) |
@@ -292,7 +292,7 @@ numa segunda engine. O ruído numérico aqui é maior que no llama.cpp (gap medi
 Ressalvas: formatos de 8 bits diferentes entre as engines; 64 vs 128 tokens; amostra pequena.
 
 ### 7.16 Terceira engine: vLLM 0.35.0, alvo em **BF16**, assistant H9 — MEDIDO (2026-12-10)
-`scripts/dev/vllm_test.sh clean 20 4` com `PRECISION=bf16` (tensor parallel 2, `--language-model-only`, `--enforce-eager`,
+`scripts/gemma4/vllm_test.sh clean 20 4` com `PRECISION=bf16` (tensor parallel 2, `--language-model-only`, `--enforce-eager`,
 4 tokens por rodada), 20 primeiros prompts limpos, 128 tokens, greedy; `reports/vllm_bf16_clean_n4.json`.
 
 | | tok/s sem MTP (mediana) | tok/s com MTP | speedup (IC95) | aceitação | saídas idênticas com/sem MTP |
@@ -308,7 +308,7 @@ documentação só confirma 8 bits a partir de checkpoint pré-quantizado); o IN
 Ainda não testado em 8 bits.
 
 ### 7.17 vLLM completo, 100 prompts por conjunto: original vs H9 — MEDIDO (2026-12-10)
-`scripts/dev/vllm_test.sh {clean|sens} 100 4` (BF16, TP 2, 128 tokens, greedy); `reports/vllm_bf16_{clean,sens}_n4_100p.json`.
+`scripts/gemma4/vllm_test.sh {clean|sens} 100 4` (BF16, TP 2, 128 tokens, greedy); `reports/vllm_bf16_{clean,sens}_n4_100p.json`.
 
 | conjunto | variante | tok/s (mediana) | speedup | aceitação | respostas idênticas às sem MTP |
 |---|---|---|---|---|---|

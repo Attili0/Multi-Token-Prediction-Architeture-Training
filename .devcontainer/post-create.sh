@@ -29,5 +29,5 @@ fi
 
 nvidia-smi -L || echo "[post-create] WARNING: nvidia-smi failed: GPUs not visible."
 
-uv run python scripts/env_report.py --output reports/environment.json || \
-    echo "[post-create] WARNING: env_report failed; run it manually: uv run python scripts/env_report.py"
+uv run python scripts/gemma4/env_report.py --output reports/environment.json || \
+    echo "[post-create] WARNING: env_report failed; run it manually: uv run python scripts/gemma4/env_report.py"

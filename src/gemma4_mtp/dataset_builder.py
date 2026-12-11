@@ -167,7 +167,7 @@ def build_stores(cfg: Config, tokenizer, raw_dir: Path, target=None, seed: int =
     for source in cfg.corpus.proportions:
         shard = raw_dir / source / "docs.jsonl"
         if not shard.exists():
-            raise FileNotFoundError(f"missing raw shard {shard}; run scripts/download_datasets.py first")
+            raise FileNotFoundError(f"missing raw shard {shard}; run scripts/gemma4/download_datasets.py first")
         budget = cfg.corpus.proportions[source] * cfg.corpus.target_tokens
         used, skipped, n = 0, 0, 0
         for doc in read_raw_shard(shard):

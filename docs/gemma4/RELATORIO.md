@@ -244,31 +244,31 @@ Antes: GPUs a 200 W e a trava térmica rodando no Windows (`scripts\dev\thermal_
 
 ```bash
 # 1. Modelos, llama.cpp e dados
-scripts/dev/dr.sh "uv run python scripts/download_models.py"
-scripts/dev/dr.sh "bash scripts/build_llama_cpp.sh 0a59041a37667478c8dd35f5b37ed264455372ef"
-scripts/dev/dr.sh "uv run python scripts/download_datasets.py --config configs/p2.yaml"
-scripts/dev/dr.sh "uv run python scripts/build_corpus.py --config configs/p2.yaml --tag p2"
-scripts/dev/dr.sh "uv run python scripts/build_eval_set.py --config configs/p2.yaml"
-scripts/dev/dr.sh "uv run python scripts/build_sensitive_set.py --config configs/p2.yaml"
+scripts/dev/dr.sh "uv run python scripts/gemma4/download_models.py"
+scripts/dev/dr.sh "bash scripts/gemma4/build_llama_cpp.sh 0a59041a37667478c8dd35f5b37ed264455372ef"
+scripts/dev/dr.sh "uv run python scripts/gemma4/download_datasets.py --config configs/p2.yaml"
+scripts/dev/dr.sh "uv run python scripts/gemma4/build_corpus.py --config configs/p2.yaml --tag p2"
+scripts/dev/dr.sh "uv run python scripts/gemma4/build_eval_set.py --config configs/p2.yaml"
+scripts/dev/dr.sh "uv run python scripts/gemma4/build_sensitive_set.py --config configs/p2.yaml"
 
 # 2. Respostas geradas pelo modelo principal (limpas; as sensíveis usam --prompts-file e --suffix sens_train / sens_val)
-scripts/dev/dr.sh "uv run python scripts/generate_onpolicy.py --config configs/p2.yaml --tag p2 --out-tag p2 --suffix greedy --n-predict 256 --temperature 0 --slots 4 --gpus 0,1"
+scripts/dev/dr.sh "uv run python scripts/gemma4/generate_onpolicy.py --config configs/p2.yaml --tag p2 --out-tag p2 --suffix greedy --n-predict 256 --temperature 0 --slots 4 --gpus 0,1"
 
 # 3. Mistura limpa + sensível
-scripts/dev/dr.sh "uv run python scripts/build_mixture.py --config configs/p2.yaml --out-tag p2_sens_mix --part p2/onpolicy_greedy_train.npz:1 --part p2/onpolicy_sens_train_train.npz:1 --val p2/onpolicy_greedy_val.npz --val p2/onpolicy_sens_val_train.npz"
+scripts/dev/dr.sh "uv run python scripts/gemma4/build_mixture.py --config configs/p2.yaml --out-tag p2_sens_mix --part p2/onpolicy_greedy_train.npz:1 --part p2/onpolicy_sens_train_train.npz:1 --val p2/onpolicy_greedy_val.npz --val p2/onpolicy_sens_val_train.npz"
 
 # 4. Treino do H9 e exportação para GGUF
-scripts/dev/dr.sh "bash scripts/run_experiment.sh h9_softcap_long p2_sens_mix --set training.learning_rate=5e-6 --set loss.student_softcap=30 --set training.max_steps=3000 --set training.eval_steps=300"
+scripts/dev/dr.sh "bash scripts/gemma4/run_experiment.sh h9_softcap_long p2_sens_mix --set training.learning_rate=5e-6 --set loss.student_softcap=30 --set training.max_steps=3000 --set training.eval_steps=300"
 
 # 5. Medição no llama.cpp (trocar --prompts para o conjunto sensível)
-scripts/dev/dr.sh "uv run python scripts/bench_e2e.py --config configs/p2.yaml --variant base=none --variant google_original=\$GEMMA4_MTP_ROOT/export/gguf-original/mtp-google-original-Q8_0.gguf --variant h9_long=\$GEMMA4_MTP_ROOT/export/h9_softcap_long/gguf/mtp-h9_softcap_long-Q8_0.gguf --gpu 1 --output \$GEMMA4_MTP_ROOT/reports/e2e_h9_clean.json"
+scripts/dev/dr.sh "uv run python scripts/gemma4/bench_e2e.py --config configs/p2.yaml --variant base=none --variant google_original=\$GEMMA4_MTP_ROOT/export/gguf-original/mtp-google-original-Q8_0.gguf --variant h9_long=\$GEMMA4_MTP_ROOT/export/h9_softcap_long/gguf/mtp-h9_softcap_long-Q8_0.gguf --gpu 1 --output \$GEMMA4_MTP_ROOT/reports/e2e_h9_clean.json"
 
 # 6. vLLM (BF16): sem MTP, original e H9
-bash scripts/dev/vllm_test.sh clean 100 4
-bash scripts/dev/vllm_test.sh sens 100 4
+bash scripts/gemma4/vllm_test.sh clean 100 4
+bash scripts/gemma4/vllm_test.sh sens 100 4
 
 # 7. Gráficos deste relatório (no Windows, com matplotlib)
-python scripts/plot_results.py
+python scripts/gemma4/plot_results.py
 ```
 
 ## 10. Onde estão os arquivos

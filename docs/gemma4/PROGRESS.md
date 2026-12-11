@@ -25,7 +25,7 @@ Not done: non-greedy sampling validation, HauhauCS baseline, long-context benchm
 
 ## Upstream references (recorded 2026-12-08)
 * transformers `main` @ `5cae48904109d566abca842923786e7fd63fd16c`; pinned release `5.27.0` (PyPI latest at audit time).
-* llama.cpp `master` @ `0a59041a37667478c8dd35f5b37ed264455372ef` (build commit is re-recorded by `scripts/build_llama_cpp.sh`).
+* llama.cpp `master` @ `0a59041a37667478c8dd35f5b37ed264455372ef` (build commit is re-recorded by `scripts/gemma4/build_llama_cpp.sh`).
 * `google/gemma-4-12B-it-assistant` @ `3b0b0a4a3b31b5556516329227fb55f275c23c9f`; `TrevorJS/gemma-4-12B-it-uncensored` @ `159eb7a8a04efb31ed43887e4732ff3edccff8ac`; `TrevorJS/...-GGUF` @ `d878d412b001a720b9a62eaac432d00aac9d1b4f` (Q8_0 sha256 `78961ceeca5854a164e3bc4a62a02a241a19f41935a49765934752c6cac95ff2`).
   Authoritative values are written by `download_models.py` to `datasets/manifests/model_revisions.json`.
 
@@ -45,7 +45,7 @@ The previously existing Q8_0 GGUF on the WSL disk failed SHA256 verification (in
 | Phase | Status | Evidence |
 |---|---|---|
 | A — audit/environment | done (static + real checkpoints) | `reports/architecture_audit.json` ok=True: KV producers 46/47, tokenizer 262144 identical, SHA256 of all weights verified vs Hub |
-| B — inference compatibility | **passed on real checkpoints** | `reports/phase_b_real.json` (scripts/verify_phase_b.py): BF16 runtime on both GPUs, KV shapes validated, inputs_embeds/logits error 0.0 vs official generator, greedy output identical with/without assistant; original assistant acceptance 0.61–0.67 (2 prompts, draft len 3, HF path — a smoke figure, not a benchmark) |
+| B — inference compatibility | **passed on real checkpoints** | `reports/phase_b_real.json` (scripts/gemma4/verify_phase_b.py): BF16 runtime on both GPUs, KV shapes validated, inputs_embeds/logits error 0.0 vs official generator, greedy output identical with/without assistant; original assistant acceptance 0.61–0.67 (2 prompts, draft len 3, HF path — a smoke figure, not a benchmark) |
 | C — baselines | partially done (llama.cpp Q8_0 target) | `reports/bench_llamacpp_*.json`; HauhauCS MTP and BF16-target llama.cpp baseline not run (repo id unknown / not attempted) |
 | D — dataset/training | pilot done (1.23M train tokens, 800 steps, early-stopped) | `runs/pilot/`, `datasets/manifests/`; smoke (100 steps) also run; production run NOT done |
 | E — export/validation | export done; llama.cpp validation done for the pilot only | `export/gguf/*adapted*{BF16,Q8_0}.gguf`, llama.cpp loads it with TrevorJS Q8_0 and speculative decoding runs |
@@ -53,7 +53,7 @@ The previously existing Q8_0 GGUF on the WSL disk failed SHA256 verification (in
 ## Test results
 * `pytest` (container, CPU, tiny models): 23 passed, 4 deselected (models/gpu/llamacpp markers).
 * `pytest -m models` (real checkpoints): 2 passed.
-* `scripts/verify_phase_b.py` (real target across 2 GPUs + assistant): ok=True.
+* `scripts/gemma4/verify_phase_b.py` (real target across 2 GPUs + assistant): ok=True.
 * Download note: Kaspersky intercepts TLS to huggingface.co intermittently; downloads use 1 worker + retry + system CA bundle, certificate verification never disabled. A Kaspersky exclusion for Docker would remove the issue.
 
 ## Benchmarks (all measured; llama.cpp 0a59041 build 13112, target = TrevorJS Q8_0, greedy, draft n_max=4, -fa on, 2x RTX 3090)
@@ -67,13 +67,13 @@ Earlier 512-token run (6 distinct prompts x 5 repeats): base 52.4, Unsloth Q8_0 
 HF path (8 prompts, BF16, draft 4): acceptance original 0.464 -> adapted 0.540, mean accepted/cycle 1.86 -> 2.16; teacher-forced val KL roughly halved (6.30 -> 2.70 loss). This did not transfer to the llama.cpp run; n is small in both, so no claim of improvement is made.
 Not yet measured: TTFT/ITL variability per context length, other draft horizons, BF16 target in llama.cpp, long contexts, chat-format prompts, sampling (non-greedy).
 
-## Investigation: HF gain vs llama.cpp parity (`scripts/compare_hf_same_prompts.py`, `reports/hf_same_prompts.json`)
+## Investigation: HF gain vs llama.cpp parity (`scripts/gemma4/compare_hf_same_prompts.py`, `reports/hf_same_prompts.json`)
 Same 30 prompts as the llama.cpp run, HF path, BF16 target, draft 4, 128 new tokens: original acceptance 0.4705 (1.88 acc/cycle), adapted 0.4791 (1.92). Paired bootstrap over prompts: delta +0.009, 95% CI [-0.024, +0.042]; adapted better on 9 prompts, worse on 15. **The earlier HF gain (0.464 -> 0.540, 8 prompts) was sampling noise; there is no HF-vs-llama.cpp contract discrepancy, both paths show parity.** HF acceptance (0.47) is lower than llama.cpp Q8_0 (0.556); not explained (different target numerics: BF16 vs Q8_0, BF16 shape noise).
 Open hypothesis (untested): the pilot lowered KL mostly by fixing calibration/logit scale (assistant has no softcap, target caps at 30) rather than top-1 agreement, which is all greedy acceptance depends on. Teacher-forced val top-1 moved only 0.39 -> 0.47 on ~60 positions per horizon. Candidates: top-1/CE-weighted loss or temperature on the teacher, more and chat/code data, a val set with enough positions to detect +2pt.
 
 ## Greedy equivalence findings
 * Tiny FP32 models: speculative output == plain output (tests).
-* Real BF16 target in HF: spec vs plain identical on only 3/8 prompts for BOTH original and adapted assistants. Controls (`scripts/diagnose_cache_vs_full.py`, `diagnose_forward_stability.py`) show the BF16 target is shape-dependent without any assistant: same prefix inside a longer sequence changes logits by mean 0.15-0.5, max ~2; plain cached decode disagrees with a full forward in 8/8 prompts. So BF16 bit-exact greedy equivalence cannot be demonstrated on real weights; it is covered by FP32 tiny-model tests only.
+* Real BF16 target in HF: spec vs plain identical on only 3/8 prompts for BOTH original and adapted assistants. Controls (`scripts/gemma4/diagnose_cache_vs_full.py`, `diagnose_forward_stability.py`) show the BF16 target is shape-dependent without any assistant: same prefix inside a longer sequence changes logits by mean 0.15-0.5, max ~2; plain cached decode disagrees with a full forward in 8/8 prompts. So BF16 bit-exact greedy equivalence cannot be demonstrated on real weights; it is covered by FP32 tiny-model tests only.
 * llama.cpp: spec output differs from plain output for the spec variants (`greedy_identical_to_baseline=false`); not yet analysed per prompt (could be Q8_0/CUDA batch-shape numerics as above, but this is unverified). OPEN.
 
 ## Known limitations / open items

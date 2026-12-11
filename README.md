@@ -24,18 +24,18 @@ docker run --rm -it --gpus all --ipc=host -v "${PWD}:/workspace" -v "$env:USERPR
 
 ```bash
 uv run pytest -m "not gpu and not models and not llamacpp"        # testes com modelos minúsculos (CPU)
-uv run python scripts/env_report.py                               # versões, GPUs, teste BF16
-uv run python scripts/download_models.py                          # do zero, SHA256 verificado
-uv run python scripts/inspect_checkpoints.py                      # Fase A: architecture_audit.json
+uv run python scripts/gemma4/env_report.py                               # versões, GPUs, teste BF16
+uv run python scripts/gemma4/download_models.py                          # do zero, SHA256 verificado
+uv run python scripts/gemma4/inspect_checkpoints.py                      # Fase A: architecture_audit.json
 uv run pytest -m models                                           # tokenizer/arquitetura reais
-bash scripts/build_llama_cpp.sh                                   # llama.cpp CUDA sm_86
-uv run python scripts/download_datasets.py --config configs/smoke.yaml
-uv run python scripts/build_corpus.py --config configs/smoke.yaml --tag smoke --no-on-policy
-uv run python scripts/train_mtp.py --config configs/smoke.yaml --tag smoke
-uv run python scripts/evaluate_mtp.py --tag smoke --assistant original=$GEMMA4_MTP_ROOT/source/google-assistant-bf16 \
+bash scripts/gemma4/build_llama_cpp.sh                                   # llama.cpp CUDA sm_86
+uv run python scripts/gemma4/download_datasets.py --config configs/smoke.yaml
+uv run python scripts/gemma4/build_corpus.py --config configs/smoke.yaml --tag smoke --no-on-policy
+uv run python scripts/gemma4/train_mtp.py --config configs/smoke.yaml --tag smoke
+uv run python scripts/gemma4/evaluate_mtp.py --tag smoke --assistant original=$GEMMA4_MTP_ROOT/source/google-assistant-bf16 \
     --assistant adapted=$GEMMA4_MTP_ROOT/runs/smoke/best --hf-generate 8
-uv run python scripts/export_adapted.py --checkpoint $GEMMA4_MTP_ROOT/runs/smoke/best --gguf
-uv run python scripts/run_baseline.py --tag smoke --variant nomtp=none --variant adapted=<gguf>
+uv run python scripts/gemma4/export_adapted.py --checkpoint $GEMMA4_MTP_ROOT/runs/smoke/best --gguf
+uv run python scripts/gemma4/run_baseline.py --tag smoke --variant nomtp=none --variant adapted=<gguf>
 ```
 
 Qualquer valor da configuração é sobrescrevível: `--config configs/pilot.yaml --set training.learning_rate=5e-6`.

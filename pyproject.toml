@@ -10,7 +10,7 @@ dependencies = [
     "torch==2.15.0",
     # Gemma4Unified + Gemma4UnifiedAssistant + SinglePositionMultiTokenCandidateGenerator.
     # Exact version is pinned; the upstream commit actually used is recorded by
-    # scripts/env_report.py in reports/environment.json.
+    # scripts/gemma4/env_report.py in reports/environment.json.
     "transformers==5.27.0",
     "accelerate>=1.10",
     "huggingface_hub>=1.0",

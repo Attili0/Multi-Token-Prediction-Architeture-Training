@@ -48,7 +48,7 @@ scratch/
 reports/*
 !reports/environment.json
 
-# Gemma 4 model weights/checkpoints (too large for GitHub; downloaded by scripts/download_models.py)
+# Gemma 4 model weights/checkpoints (too large for GitHub; downloaded by scripts/gemma4/download_models.py)
 gemma4-mtp-data/
 gemma4-12b/
 models/
@@ -61,3 +61,29 @@ gemma-4-*/
 *.ckpt
 *.onnx
 tokenizer.model
+
+# Any model: other weight formats, partial downloads and archives
+*.ninfer
+*.ggml
+*.h5
+*.npy
+*.pkl
+*.msgpack
+*.arrow
+*.jsonl
+*.whl
+*.zip
+*.tar
+*.tar.gz
+*.7z
+*.part
+*.incomplete
+
+# Qwen4 data folders (they live in %USERPROFILE%\gemma4-mtp-data\qwen4-35b)
+qwen4-35b/
+fp8/
+fp8_meta/
+hf-config/
+ninfer/
+ninfer-src/
+strata/
