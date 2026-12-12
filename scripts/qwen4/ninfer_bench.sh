@@ -1,6 +1,6 @@
 #!/bin/bash
 # Host side (Git Bash): start NInfer with given flags, then run the benchmark client against it.
-# usage: ninfer_bench.sh <speed|loop> "<label>:<ninfer-serve flags>"...
+# usage: ninfer_bench.sh <mode>[,<mode>...] "<label>:<ninfer-serve flags>"...   modes: speed loop ttft agent
 #   e.g. ninfer_bench.sh speed "ninfer_nomtp:--spec none" "ninfer_mtp3:--spec mtp --draft-tokens 3"
 # Needs the .ninfer artifacts made by tools.convert (see docs). The server is reachable only on the private
 # docker network (no published port), without an API key.
@@ -10,9 +10,8 @@ REPO="$(pwd -W)"
 DATA="C:\\Users\\rafae\\gemma4-mtp-data"
 IMAGE=ghcr.io/iamwavecut/ninfer-all@sha256:61775b46782382bad84abc11df124d824d49f0a7d067eac68dee9339a02f2399
 export MSYS_NO_PATHCONV=1
-MODE=${1:?speed or loop}
+MODE=${1:?speed, loop, ttft or agent}
 shift
-SEEDS=$([ "$MODE" = speed ] && echo 3 || echo 2)
 
 start_server() { # flags...
   docker rm -f qwen_ninfer >/dev/null 2>&1 || true
@@ -36,10 +35,7 @@ for spec in "$@"; do
   start_server $flags
   docker logs qwen_ninfer 2>&1 | grep -E "engine \||listening" | cut -c25-300
   nvidia-smi --query-gpu=index,memory.used --format=csv,noheader
-  docker run --rm --network qwen-bench -v "$DATA:/data" -v "$REPO:/workspace" -v gemma4-mtp-venv:/workspace/.venv \
-    -e GEMMA4_MTP_ROOT=/data/gemma4-12b -w /workspace gemma4-mtp-dev bash -lc \
-    "uv run --no-sync python scripts/qwen4/bench_openai.py --base-url http://qwen_ninfer:8080 --mode $MODE --seeds $SEEDS \
-     --label $label --output /data/qwen4-35b/reports/${MODE}_$label.json" | tail -n 1
+  for m in ${MODE//,/ }; do bash scripts/qwen4/client.sh http://qwen_ninfer:8080 "$m" "$label"; done
   docker logs qwen_ninfer 2>&1 | grep -iE "draft|accept|spec" | tail -n 2 | cut -c25-300 || true
 done
 docker stop qwen_ninfer >/dev/null

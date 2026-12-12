@@ -24,10 +24,14 @@ Resultados: [`RESULTADOS.md`](RESULTADOS.md).
 
 ## Preparação (PowerShell, na raiz do repositório)
 
-Ainda sem script (foram feitos à mão): baixar `hf-config\` (config e tokenizador), os arquivos JSON que
-acompanham os pesos em `fp8\` e clonar o conversor em `ninfer-src\`.
+Config, tokenizador, JSONs dos pesos FP8 e conversor do NInfer (revisões fixadas no próprio script; a saída foi
+conferida byte a byte contra os arquivos usados nos testes):
 
-Os scripts rodam dentro de contêineres e esperam que a pasta de dados do Qwen4 esteja montada. Copie-os
+```powershell
+bash scripts/dev/dr.sh "bash scripts/qwen4/fetch_metadata.sh /data/qwen4-35b"
+```
+
+Os demais scripts rodam dentro de contêineres e esperam que a pasta de dados do Qwen4 esteja montada. Copie-os
 para lá antes:
 
 ```powershell
@@ -66,7 +70,19 @@ docker run --rm --network none -v "$q\models:/models:ro" -v "$q\strata:/prep" -v
 Copy-Item scripts\qwen4\strata-configs\*.json $q\strata
 ```
 
-Os comandos dos benchmarks estão na seção 7 do relatório.
+Os comandos dos benchmarks estão na seção 9 do relatório.
+
+## Scripts de teste
+
+| Script | Para quê |
+|---|---|
+| `client.sh <url> <speed\|loop\|ttft\|agent> <rótulo>` | roda um tipo de teste contra qualquer servidor compatível com OpenAI |
+| `*_bench.sh`, `llama_sweep.sh` | sobem o servidor de cada motor e chamam o `client.sh` (modos separados por vírgula) |
+| `agent_bench.py` | conversa de agente com várias voltas num repositório simulado (nada é executado) |
+| `scripts/dev/ttft_bench.py` | tempo até o primeiro token por tamanho de prompt (comum a todos os modelos) |
+| `divergence_margin.py` | mede a folga entre o 1º e o 2º candidato onde o texto com MTP diverge do sem MTP |
+| `fetch_metadata.sh` | baixa só configs/tokenizers (revisões fixadas) e o código do NInfer |
+| `summarize.py` | junta os relatórios JSON em tabelas |
 
 ## Testar outro MTP
 

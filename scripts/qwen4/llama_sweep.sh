@@ -1,8 +1,9 @@
 #!/bin/bash
 # Host side (Git Bash): speed of llama.cpp for several server configurations. Restarts the server for each one,
 # because llama-server does not take the draft length per request.
-# usage: llama_sweep.sh "<label>:<mtp-draft-length>[:<extra llama-server flags>]"...
+# usage: [MODES="speed loop ttft agent"] llama_sweep.sh "<label>:<mtp-draft-length>[:<extra llama-server flags>]"...
 #   e.g. llama_sweep.sh llama_nomtp:0 "llama_mtp3_p75:3:--spec-draft-p-min 0.75"
+#   MODES (default: speed) lists the tests run against each server configuration.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 REPO="$(pwd -W)"
@@ -27,9 +28,9 @@ for spec in "$@"; do
   # shellcheck disable=SC2086  # extra flags are meant to be split into words
   start_server "$n" ${extra:-}
   nvidia-smi --query-gpu=index,memory.used --format=csv,noheader
-  docker run --rm --network qwen-bench -v "$DATA:/data" -v "$REPO:/workspace" -v gemma4-mtp-venv:/workspace/.venv \
-    -e GEMMA4_MTP_ROOT=/data/gemma4-12b -w /workspace gemma4-mtp-dev bash -lc \
-    "uv run --no-sync python scripts/qwen4/bench_openai.py --base-url http://qwen_llama:8080 --mode speed --seeds 3 \
-     --label $label --output /data/qwen4-35b/reports/speed_$label.json" | tail -n 1
+  for mode in ${MODES:-speed}; do
+    bash scripts/qwen4/client.sh http://qwen_llama:8080 "$mode" "$label"
+  done
 done
+docker stop qwen_llama >/dev/null
 echo SWEEP_DONE

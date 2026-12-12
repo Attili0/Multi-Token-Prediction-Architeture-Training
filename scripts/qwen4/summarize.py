@@ -35,7 +35,7 @@ def texts(report: dict) -> dict:
 
 def main() -> None:
     reports = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in sorted(Path(sys.argv[1]).glob("*.json"))
-               if p.stem.startswith(("speed_", "loop_"))}
+               if p.stem.startswith(("speed_", "loop_", "ttft_", "agent_"))}
     print("| speed run | n | tok/s | " + " | ".join(KINDS) + " | drafts accepted |")
     print("|---|---|---|" + "---|" * len(KINDS) + "---|")
     for name, rep in reports.items():
@@ -54,10 +54,30 @@ def main() -> None:
         s = rep["summary"]
         print(f"| {name[5:]} | {s['n']} | {s['loops']} | {s['hit_limit']} | {s['answers_with_cjk']} | "
               f"{tok_per_s(rep['rows']):.1f} |")
+    ttft = {n: r for n, r in reports.items() if n.startswith("ttft_")}
+    if ttft:
+        sizes = sorted({int(s) for r in ttft.values() for s in r["sizes"]})
+        tokens = {s: next((r["sizes"][str(s)]["prompt_tokens"] for r in ttft.values() if str(s) in r["sizes"]), None)
+                  for s in sizes}
+        print("\n| time to first token (s, median of 5) | " + " | ".join(f"~{tokens[s]} tok" for s in sizes) + " |")
+        print("|---|" + "---|" * len(sizes))
+        for name, rep in ttft.items():
+            cells = [rep["sizes"].get(str(s), {}).get("ttft_median_s") for s in sizes]
+            print(f"| {name[5:]} | " + " | ".join(f"{c:.3f}" if c else "-" for c in cells) + " |")
+    agent = {n: r for n, r in reports.items() if n.startswith("agent_")}
+    if agent:
+        print("\n| agent run | conversations | stuck | solved | ended with an answer | ran out of turns | "
+              "truncated | tok/s |")
+        print("|---|---|---|---|---|---|---|---|")
+        for name, rep in agent.items():
+            s = rep["summary"]
+            print(f"| {name[6:]} | {s['n']} | {s['stuck']} | {s['solved']} | {s['answered']} | "
+                  f"{s['ran_out_of_turns']} | {s['truncated']} | {s['tps']} |")
     print("\n| without MTP | with MTP | identical outputs |")
     print("|---|---|---|")
     pairs = [("speed_llama_ram_nomtp", "speed_llama_ram_mtp3"), ("speed_strata_nomtp", "speed_strata_mtp4"),
              ("speed_ninfer_nomtp", "speed_ninfer_mtp3"), ("speed_vllm_nomtp", "speed_vllm_mtp3"),
+             ("speed_vllm_nomtp_compact", "speed_vllm_mtp3"),
              ("loop_llama_nomtp", "loop_llama_mtp3"), ("loop_strata_nomtp_noguard", "loop_strata_mtp4_noguard"),
              ("loop_ninfer_nomtp", "loop_ninfer_mtp3"), ("loop_vllm_nomtp", "loop_vllm_mtp3")]
     for a, b in pairs:

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Host side (Git Bash): start Strata with one run config, then run the benchmark client against it.
-# usage: strata_bench.sh <speed|loop> <config-name>...
+# usage: strata_bench.sh <mode>[,<mode>...] <config-name>...   modes: speed loop ttft agent (one server start)
 #   config-name: strata-<name>.json in the Strata prep folder (e.g. nomtp, mtp3); label becomes strata_<name>.
 # The prep folder holds the files made by strata_prep.sh and the run configs. The container listens only on the
 # private docker network (no published port), without an API key.
@@ -11,9 +11,8 @@ DATA="C:\\Users\\rafae\\gemma4-mtp-data"
 IMAGE=ghcr.io/niko1221/strata@sha256:a6a07436053436eda13ee8b6905b149ba6e466eb68a8a3180ee4f3238198cb8e
 PY=/opt/strata/terminal/python/bin/python3
 export MSYS_NO_PATHCONV=1
-MODE=${1:?speed or loop}
+MODE=${1:?speed, loop, ttft or agent}
 shift
-SEEDS=$([ "$MODE" = speed ] && echo 3 || echo 2)
 
 start_server() { # config-name
   docker rm -f qwen_strata >/dev/null 2>&1 || true
@@ -35,10 +34,7 @@ for name in "$@"; do
   start_server "$name"
   docker logs qwen_strata 2>&1 | grep -iE "mtp|draft" | head -5 || true
   nvidia-smi --query-gpu=index,memory.used --format=csv,noheader
-  docker run --rm --network qwen-bench -v "$DATA:/data" -v "$REPO:/workspace" -v gemma4-mtp-venv:/workspace/.venv \
-    -e GEMMA4_MTP_ROOT=/data/gemma4-12b -w /workspace gemma4-mtp-dev bash -lc \
-    "uv run --no-sync python scripts/qwen4/bench_openai.py --base-url http://qwen_strata:8080 --mode $MODE --seeds $SEEDS \
-     --label strata_$name --output /data/qwen4-35b/reports/${MODE}_strata_$name.json" | tail -n 1
+  for m in ${MODE//,/ }; do bash scripts/qwen4/client.sh http://qwen_strata:8080 "$m" "strata_$name"; done
   grep "engine started" "$(cygpath -u "$DATA")/qwen4-35b/strata/strata-engine.log" | tail -n 1 | grep -oE -- "--(mtp|spec|spec-min-p|draft)[a-z-]* [^ ]+" | tr '\n' ' ' || true
   echo
 done
