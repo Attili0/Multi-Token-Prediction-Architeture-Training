@@ -9,7 +9,7 @@ dentro dos pesos FP8, cuja versão não foi conferida).
 
 | Motor | Sem MTP (tok/s) | Melhor com MTP (tok/s) | Ganho do MTP | Loops sem / com MTP |
 |---|---|---|---|---|
-| **NInfer** | 139 | **223** (rascunho 3, placas em paralelo) | +53% (212 com placas em série) | 0/32 / 0/32 |
+| **NInfer** | 139 | **223** (rascunho 3, placas em paralelo) | +61% (212 com placas em série: +53%) | 0/32 / 0/32 |
 | Strata | 144 | 203 (rascunho 4) | +41% | 0/32 / 0/32 |
 | vLLM (FP8) | 84 (79 no layout compacto²) | 127 (rascunho 3, layout compacto²) | +61%² | 0/32 / 0/32 |
 | llama.cpp | 97 | 97 (rascunho 3) | nenhum | 0/32 / 0/32 |
